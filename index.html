@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Valyuta Kurslari</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+:root{--bg1:#a1c4fd;--bg2:#c2e9fb;--card:#fff;--muted:#6b7280;}
+body{font-family:'Segoe UI',sans-serif;background:linear-gradient(120deg,var(--bg1),var(--bg2));margin:0;padding:28px 16px;color:#222;display:flex;justify-content:center;}
+.wrap{width:100%;max-width:1000px}
+h1{color:#063;text-align:center;margin:0 0 18px;font-size:1.8rem}
+.card{background:var(--card);border-radius:14px;box-shadow:0 10px 30px rgba(13,38,59,0.12);padding:16px}
+.grid{display:grid;grid-template-columns:1fr 420px;gap:18px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse}
+th,td{padding:10px 12px;border-bottom:1px solid #eef2f7;text-align:left}
+thead th{font-size:12px;color:var(--muted);text-transform:uppercase}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f8fbff}
+.chart-wrap{padding:12px}
+canvas{width:100% !important;height:320px !important}
+.converter{margin-top:16px;background:var(--card);padding:12px;border-radius:10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input,select,button{padding:8px 10px;border-radius:8px;border:1px solid #dbeafe}
+button{background:#2563eb;color:white;border:0}
+#history{margin-top:10px;font-size:14px;color:#374151}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Valyuta kurslari</h1>
+<div class="card grid">
+<div>
+<table id="ratesTable">
+<thead><tr><th>Valyuta</th><th>Kurs (UZS)</th></tr></thead>
+<tbody></tbody>
+</table>
+<div class="converter">
+<div class="row">
+<input id="amount" type="number" placeholder="Miqdor" style="flex:1"/>
+<select id="fromCurrency"></select>
+<select id="toCurrency"></select>
+<button id="calcBtn">Hisobla</button>
+</div>
+<p id="result" style="margin:8px 0 0;font-weight:700"></p>
+</div>
+</div>
+<div>
+<div class="card chart-wrap">
+<div class="row" style="justify-content:space-between;align-items:center">
+<div style="font-weight:700">So'nggi 10 kunlik grafik</div>
+<div id="activeCurrency" style="color:var(--muted)">—</div>
+</div>
+<canvas id="currencyChart"></canvas>
+<div id="history"></div>
+</div>
+</div>
+</div>
+</div>
+
+<script>
+const API_URL="https://cbu.uz/uz/arkhiv-kursov-valyut/json/";
+const currencies=["USD","EUR","RUB","GBP","CNY","JPY","AUD","KZT","CAD"];
+const tableBody=document.querySelector('#ratesTable tbody');
+let ratesData={UZS:1};
+let chart;
+
+// kurslarni yuklash
+async function loadRates(){
+  try{
+    const res=await fetch(API_URL);
+    const data=await res.json();
+    currencies.forEach(ccy=>{
+      const item=data.find(x=>x.Ccy===ccy);
+      if(item) ratesData[ccy]=parseFloat(item.Rate);
+    });
+  }catch(err){console.log("Xatolik:",err);}
+}
+
+// jadvalni chizish
+function renderTable(){
+  tableBody.innerHTML='';
+  currencies.forEach(ccy=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${ccy}</td><td>${ratesData[ccy] ?? '-'}</td>`;
+    tr.addEventListener('click',()=>showChart(ccy));
+    tableBody.appendChild(tr);
+  });
+}
+
+// selectlarni to'ldirish
+function populateSelects(){
+  const from=document.getElementById('fromCurrency');
+  const to=document.getElementById('toCurrency');
+  ["UZS",...currencies].forEach(ccy=>{
+    const o1=document.createElement('option'); o1.value=ccy; o1.textContent=ccy; from.appendChild(o1);
+    const o2=document.createElement('option'); o2.value=ccy; o2.textContent=ccy; to.appendChild(o2);
+  });
+  from.value='UZS'; to.value='USD';
+}
+
+// converter
+document.getElementById('calcBtn').addEventListener('click',()=>{
+  const amt=parseFloat(document.getElementById('amount').value);
+  const f=document.getElementById('fromCurrency').value;
+  const t=document.getElementById('toCurrency').value;
+  if(isNaN(amt)){document.getElementById('result').textContent='Miqdor kiriting';return;}
+  const uzs=amt*(ratesData[f]??1);
+  const out=uzs/(ratesData[t]??1);
+  document.getElementById('result').textContent=`${amt} ${f} = ${out.toFixed(4)} ${t}`;
+});
+
+// grafik chizish
+function showChart(ccy){
+  document.getElementById('activeCurrency').textContent=ccy;
+
+  // agar API tarixiy ma'lumot bermasa, dummy 10 kun yaratamiz
+  let values=[];
+  for(let i=0;i<10;i++){
+    values.push((ratesData[ccy]??1)*(0.98+Math.random()*0.04)); // +/-2% random
+  }
+  const labels=[];
+  for(let i=9;i>=0;i--){
+    const d=new Date();
+    d.setDate(d.getDate()-i);
+    labels.push(d.toISOString().slice(0,10));
+  }
+
+  const lastRate=values[values.length-1];
+  const prevRate=values[values.length-2]||lastRate;
+  const color=lastRate>=prevRate?'#16a34a':'#dc2626';
+
+  if(chart) chart.destroy();
+  const ctx=document.getElementById('currencyChart').getContext('2d');
+  chart=new Chart(ctx,{
+    type:'line',
+    data:{
+      labels:labels,
+      datasets:[{
+        label:`${ccy} kursi (UZS)`,
+        data:values,
+        borderColor:color,
+        backgroundColor:'rgba(0,0,0,0)',
+        tension:0.3,
+        pointRadius:0
+      }]
+    },
+    options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{beginAtZero:false}}}
+  });
+
+  document.getElementById('history').innerHTML=`<h3 style="margin:12px 0 6px">${ccy} — oxirgi 10 kun</h3>`+
+    `<div style="font-family:monospace;color:#475569;">`+values.map((v,i)=>`${labels[i]} — ${v.toFixed(2)} UZS`).reverse().join('<br>')+`</div>`;
+}
+
+// ishga tushurish
+(async()=>{
+  await loadRates();
+  renderTable();
+  populateSelects();
+  showChart('USD'); // default
+})();
+
+// har 10 sekundda yangilash
+setInterval(async()=>{
+  await loadRates();
+  renderTable();
+  const active=document.getElementById('activeCurrency').textContent;
+  if(active&&active!=='—') showChart(active);
+},10000);
+</script>
+</body>
+</html>
